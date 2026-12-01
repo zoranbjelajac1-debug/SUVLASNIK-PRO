@@ -355,23 +355,19 @@ async function refreshUnreadCounts(){
   results.forEach(([key,count])=>{unreadCounts[key]=count;});
 }
 
-// Otvaranje rubrike označava kao pročitane zapise koji su učitani u toj rubrici.
-// Koristi se datum najnovijeg učitanog zapisa, kako bi noviji zapisi ostali nepročitani.
+// Otvaranje rubrike označava kao pročitane sve stavke koje su upravo učitane.
+// Važno: ne pretvaramo created_at u JavaScript Date jer Postgres timestamptz
+// može sadržavati mikrosekunde, a JavaScript ih skraćuje na milisekunde.
+// Zbog toga je najnovija stavka mogla ostati nepročitana za djelić milisekunde.
 async function markModuleRead(moduleKey,records){
   if(!unreadTrackingReady||!user||!buildingId||!Array.isArray(records)||!records.length) return;
   try{
-    const timestamps=records.map(x=>Date.parse(x.created_at||'')).filter(Number.isFinite);
-    if(!timestamps.length) return;
-    const latestMs=Math.max(...timestamps);
-    const oldMs=Date.parse(unreadLastSeen[moduleKey]||'')||0;
-    if(latestMs<=oldMs) return;
-
-    const nextSeen=new Date(latestMs).toISOString();
+    // Vrijeme pregleda koristimo kao granicu čitanja, nakon što je popis učitan.
+    const nextSeen=new Date().toISOString();
     const {error}=await sb.from('member_module_reads').update({last_seen_at:nextSeen})
       .eq('user_id',user.id)
       .eq('building_id',buildingId)
-      .eq('module_key',moduleKey)
-      .lt('last_seen_at',nextSeen);
+      .eq('module_key',moduleKey);
     if(error) throw error;
 
     unreadLastSeen[moduleKey]=nextSeen;
